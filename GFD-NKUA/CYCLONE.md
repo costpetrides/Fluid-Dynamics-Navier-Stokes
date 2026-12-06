@@ -17,11 +17,18 @@ Edit cyclone.json before running. All dimensional inputs use SI units except dur
 
 Outputs: compressed time snapshots of u_r, u_theta and w (radius by height), area-mean upper velocity, flux residual and diagnostic plots.
 
+For an optional local interactive interface:
+
+```bash
+python -m pip install streamlit
+streamlit run GFD-NKUA/cyclone_app.py
+```
+
 ## Model choices and limitations
 
 - The linear radial pressure gradient is regularised over a configurable central core; its integral preserves the specified pressure difference. Therefore the exact assignment's constant gradient benchmark differs slightly from the smoothed configuration.
 - Upper horizontal velocities are prescribed from gradient-wind balance (geostrophic in linear mode); vertical flow at the top is open and diagnosed. Radial outer boundary uses zero radial gradients. There is no prescribed Ekman transport.
-- Time integration uses first-order upwind advection, explicit horizontal diffusion, implicit vertical diffusion and split implicit Coriolis. Radial divergence uses annular fluxes. The time step is reduced for explicit stability.
+- Time integration uses first-order upwind advection, explicit horizontal diffusion, coupled implicit vertical diffusion and Coriolis. Radial divergence uses annular fluxes. The time step is reduced for explicit stability.
 - The model is a reduced hydrostatic, prescribed-pressure CFD model, not a fully coupled nonhydrostatic Navier–Stokes weather model. It has no thermodynamics, buoyancy, moisture or turbulence closure beyond specified eddy viscosities.
 - The included self-test compares a linear column and mean pumping with Ekman theory, checks global flux closure, zero forcing and free-slip cases. Flux closure alone is not independent validation because w is diagnosed from continuity. Grid and time convergence and sensitivity to core and open boundaries remain necessary before research use.
 
