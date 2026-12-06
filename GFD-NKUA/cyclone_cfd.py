@@ -58,24 +58,12 @@ def simulate(c, progress=False):
     ug = a/c.f
     # Gradient wind: v^2/r + f*v = a (stable quadratic root).
     ve = 2*a/(c.f+np.sqrt(c.f**2+4*a/r)) if c.nonlinear else ug
-    # Independent far-field column supplies inflow at the open radial boundary.
-    ae = G/c.rho
-    ue = ae/c.f
-    v_edge = 2*ae/(c.f+np.sqrt(c.f**2+4*ae/c.radius)) if c.nonlinear else ue
     delta = np.sqrt(2*c.Av/c.f)
     # Radial velocities are odd at the axis. Vertical velocity is even.
     u = np.zeros((c.nr,c.nz+1))
     v = np.broadcast_to(ve[:,None],u.shape).copy() if c.initial=="balanced" else u.copy()
-    # Analytic Ekman outer reservoir, local linearisation about gradient wind.
-    # This is an imposed boundary, not a prediction in that exterior region.
-    ue_z = -v_edge*np.exp(-z/delta)*np.sin(z/delta)
-    ve_z = v_edge*(1-np.exp(-z/delta)*np.cos(z/delta))
-    if c.ground=="free-slip":
-        ue_z[:] = 0
-        ve_z[:] = v_edge
-    ue_z[-1]=0
-    ve_z[-1]=v_edge
-
+    # Open radial boundary: zero radial gradient, extrapolated from interior.
+    # No Ekman profile is imposed; radial transport evolves prognostically.
     def boundaries(u,v):
         if c.ground=="no-slip":
             u[:,0]=0
@@ -90,7 +78,7 @@ def simulate(c, progress=False):
         return np.vstack((np.zeros((1,q.shape[1])),(q[1:]+q[:-1])/2,edge[None,:]))
 
     def continuity(u):
-        uf=faces(u,ue_z)
+        uf=faces(u,u[-1])
         div=np.diff(rf[:,None]*uf,axis=0)/area[:,None]
         w=-cumulative_trapezoid(div,z,axis=1,initial=0)
         return w,uf
@@ -134,7 +122,7 @@ def simulate(c, progress=False):
     next_save=end/100
     def record():
         w,uf=continuity(u)
-        qin=-2*np.pi*c.radius*np.trapz(uf[-1],z)
+        qin=-2*np.pi*c.radius*np.sum((uf[-1,1:]+uf[-1,:-1])*np.diff(z)/2)
         qout=2*np.pi*np.sum(area*w[:,-1])
         means.append(np.sum(area*w[:,-1])/area.sum())
         residual.append(abs(qout-qin)/max(1.,abs(qin),abs(qout)))
@@ -150,12 +138,12 @@ def simulate(c, progress=False):
         dt=min(c.dt,end-t,0.35/max(rate,1e-15))
         if dt < 1e-5:
             raise RuntimeError("Time step collapsed; reduce forcing or refine configuration.")
-        ru=-a[:,None]+c.Ah*lap_r(u,ue_z)
-        rv=c.Ah*lap_r(v,ve_z)
+        ru=-a[:,None]+c.Ah*lap_r(u,u[-1])
+        rv=c.Ah*lap_r(v,v[-1])
         if c.nonlinear:
-            ru=ru-adv(u,ue_z,u,w)+v*v/r[:,None]
-            rv=rv-adv(v,ve_z,u,w)-u*v/r[:,None]
-        # Backward Euler Coriolis solve after explicit transport and diffusion.
+            ru=ru-adv(u,u[-1],u,w)+v*v/r[:,None]
+            rv=rv-adv(v,v[-1],u,w)-u*v/r[:,None]
+        # Split implicit Coriolis solve after explicit transport and diffusion.
         U=vertical_step(u+dt*ru,np.zeros(c.nr),dt)
         V=vertical_step(v+dt*rv,ve,dt)
         s=c.f*dt
@@ -198,8 +186,7 @@ def self_test():
     c=Config(nr=32,nz=80,height=3600,hours=36,dt=60,Ah=0,
              core=100e3,nonlinear=False)
     res=simulate(c)
-    # The radial boundary is an imposed analytical Ekman reservoir;
-    # global pumping tests continuity, not independent momentum verification.
+    # Compare independently evolved transport and interior velocity to theory.
     expected=(c.pr-c.pc)/(c.radius-c.core/2)/c.rho/c.f*res["delta"]/c.radius
     assert np.max(res["mass_residual"]) < 1e-10
     assert abs(res["mean_w"][-1]-expected)/expected < .02
