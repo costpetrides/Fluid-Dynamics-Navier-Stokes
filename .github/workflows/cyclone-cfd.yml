@@ -3,10 +3,12 @@ on:
   push:
     paths:
       - 'GFD-NKUA/cyclone_cfd.py'
+      - 'GFD-NKUA/cyclone_app.py'
       - '.github/workflows/cyclone-cfd.yml'
   pull_request:
     paths:
       - 'GFD-NKUA/cyclone_cfd.py'
+      - 'GFD-NKUA/cyclone_app.py'
       - '.github/workflows/cyclone-cfd.yml'
 jobs:
   verify:
@@ -16,8 +18,35 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install numpy scipy matplotlib
+      - run: python -m pip install numpy scipy matplotlib streamlit
       - run: python GFD-NKUA/cyclone_cfd.py --self-test
       - run: |
           echo '{"nr": 24, "nz": 32, "hours": 0.1}' > /tmp/cyclone.json
           MPLBACKEND=Agg python GFD-NKUA/cyclone_cfd.py --config /tmp/cyclone.json --output /tmp/cyclone-results
+      - name: Full default nonlinear experiment
+        run: |
+          MPLBACKEND=Agg python GFD-NKUA/cyclone_cfd.py --output /tmp/cyclone-default
+          python - <<'PY'
+          import numpy as np
+          with np.load('/tmp/cyclone-default/fields.npz') as data:
+              assert np.all(np.isfinite(data['snapshots']))
+              assert data['mass_residual'].max() < 1e-8
+              assert data['t'][-1] == 48 * 3600
+              print("Final mean vertical velocity (cm/s):", 100*data['mean_w'][-1])
+          PY
+      - name: Interactive app smoke test
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, 'GFD-NKUA')
+          from streamlit.testing.v1 import AppTest
+          app = AppTest.from_file('GFD-NKUA/cyclone_app.py', default_timeout=90).run()
+          assert len(app.exception) == 0
+          app.number_input[-1].set_value(.01)
+          app.number_input[-4].set_value(8)
+          app.number_input[-3].set_value(8)
+          app.button[0].click().run()
+          assert len(app.exception) == 0
+          assert len(app.error) == 0
+          assert len(app.metric) == 3
+          PY
