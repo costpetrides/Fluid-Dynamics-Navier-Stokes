@@ -99,12 +99,12 @@ def simulate(c, progress=False):
         return u*rad+w*vert
 
     def vertical_step(rhs,top,dt):
-        # Backward Euler vertical diffusion; implicit Coriolis separately below.
+        # Coupled backward Euler vertical diffusion and Coriolis (u + i*v).
         n=c.nz-1
         lam=c.Av*dt/dz**2
-        ab=np.zeros((3,n))
+        ab=np.zeros((3,n),dtype=complex)
         ab[0,1:]=-lam
-        ab[1]=1+2*lam
+        ab[1]=1+2*lam+1j*c.f*dt
         ab[2,:-1]=-lam
         if c.ground=="free-slip":
             ab[1,0]-=lam
@@ -143,12 +143,9 @@ def simulate(c, progress=False):
         if c.nonlinear:
             ru=ru-adv(u,u[-1],u,w)+v*v/r[:,None]
             rv=rv-adv(v,v[-1],u,w)-u*v/r[:,None]
-        # Split implicit Coriolis solve after explicit transport and diffusion.
-        U=vertical_step(u+dt*ru,np.zeros(c.nr),dt)
-        V=vertical_step(v+dt*rv,ve,dt)
-        s=c.f*dt
-        u[:,1:-1]=(U+s*V)/(1+s*s)
-        v[:,1:-1]=(V-s*U)/(1+s*s)
+        q=vertical_step(u+1j*v+dt*(ru+1j*rv),1j*ve,dt)
+        u[:,1:-1]=q.real
+        v[:,1:-1]=q.imag
         boundaries(u,v)
         t+=dt
         if not np.all(np.isfinite(u)) or not np.all(np.isfinite(v)):
@@ -183,7 +180,7 @@ def plot(result, output):
 
 
 def self_test():
-    c=Config(nr=32,nz=80,height=3600,hours=36,dt=60,Ah=0,
+    c=Config(nr=32,nz=80,height=3600,hours=144,dt=60,Ah=0,
              core=100e3,nonlinear=False)
     res=simulate(c)
     # Compare independently evolved transport and interior velocity to theory.
